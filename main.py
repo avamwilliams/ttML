@@ -2,6 +2,9 @@ import pandas as pd
 from sklearn.preprocessing import MinMaxScaler
 import matplotlib.pyplot as plt
 import numpy as np
+from sklearn.model_selection import train_test_split
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import classification_report, confusion_matrix, accuracy_score
 
 #loads the csv
 df = pd.read_csv("mock_rover_sustainability_data.csv", parse_dates=["timestamp"])
@@ -53,3 +56,69 @@ assert np.all(df_scaled[numeric_cols].min() >= -1e-9)
 assert np.all(df_scaled[numeric_cols].max() <= 1 + 1e-9)
 
 print("Scaling Test Passed!!")
+
+
+#health rules (subject to change)
+def label_health(row):
+    if row["soil_moisture_pct"] < 0.3:
+        return "Needs watering"
+    elif row["surface_temp_max_c"] > 0.8:
+        return "Heat stress"
+    elif row["soil_ph"] < 0.4 or row["soil_ph"] > 0.7:
+        return "pH issue"
+    else:
+        return "Healthy"
+
+df_scaled["health_status"] = df_scaled.apply(label_health, axis=1)
+
+#adding extra "noise" to take into account imperfect sensors
+df_scaled["soil_moisture_pct"] += np.random.normal(0, 0.05, len(df_scaled))
+df_scaled["surface_temp_max_c"] += np.random.normal(0, 0.05, len(df_scaled))
+
+
+
+#begin random foresting
+target_col = "health_status"
+
+
+#define x -> features and y -> columns
+X = df_scaled[numeric_cols]
+y = df_scaled[target_col]
+
+#Train test split
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y,
+    test_size=0.2,
+    random_state=42,
+    stratify=y
+)
+
+#training the random forest
+rf = RandomForestClassifier(
+    n_estimators=200, #num of trees
+    max_depth=None,   #trees can fully grow, won't get cut off
+    min_samples_split=2,
+    random_state=42,
+    n_jobs=-1       #uses all CPU cores
+)
+
+
+
+rf.fit(X_train, y_train)
+
+#evaluation
+y_pred = rf.predict(X_test)
+
+#how accurate the predictions were 
+print("Accuracy:", accuracy_score(y_test, y_pred))
+
+#precision = true pos/(true pos+ false pos) (accuracy of positive predictions)
+#recall = true pos/(true pos + false neg) (ability to find all positives)
+#f1 score = mean of precision and recall
+#support -> actual numbe of real occurances (true positives, true negatives)
+
+print("\nClassification Report: \n", classification_report(y_test, y_pred))
+
+#confusion matrices show the false postives(bottom left), false negatives(top right), 
+# true positives(top left), true negatives(bottom right)
+print("\n Confusion Matrix: \n ", confusion_matrix(y_test, y_pred))
